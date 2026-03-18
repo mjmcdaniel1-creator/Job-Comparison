@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bobcat's Job Quote &amp; Actual Tracker</title>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; max-width: 960px; margin: auto; background: #f8f9fa; }
+        h1 { text-align: center; color: #2c3e50; margin-bottom: 8px; }
+        .subtitle { text-align: center; color: #7f8c8d; font-size: 0.95em; margin-bottom: 24px; }
+        form { background: white; padding: 24px; border-radius: 12px; box-shadow: 0 4px 14px rgba(0,0,0,0.08); }
+        label { display: block; margin: 20px 0 6px; font-weight: bold; color: #34495e; }
+        input { width: 100%; padding: 12px; font-size: 16px; border: 1px solid #bdc3c7; border-radius: 6px; box-sizing: border-box; }
+        button { padding: 14px 24px; background: #27ae60; color: white; border: none; border-radius: 8px; font-size: 18px; font-weight: bold; cursor: pointer; margin: 10px 5px; }
+        button:hover { background: #219653; }
+        .btn-group { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 20px; }
+        #result { margin-top: 32px; padding: 22px; background: #ecf0f1; border-radius: 10px; line-height: 1.6; border-left: 6px solid #27ae60; }
+        .key { font-weight: bold; color: #27ae60; }
+        .highlight { font-size: 1.45em; font-weight: bold; color: #e67e22; }
+        .section { margin: 24px 0; padding: 16px; background: white; border-radius: 8px; border: 1px solid #dfe6e9; }
+        .note { font-size: 0.9em; color: #7f8c8d; margin-top: 4px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; background: white; }
+        th, td { padding: 12px; text-align: left; border-bottom: 1px solid #ddd; }
+        th { background: #34495e; color: white; }
+        .actions button { padding: 6px 12px; font-size: 14px; margin: 2px; }
+        .variance-positive { color: #27ae60; font-weight: bold; }
+        .variance-negative { color: #e74c3c; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <h1>Bobcat's Job Quote &amp; Actual Tracker</h1>
+    <div class="subtitle">Materials fixed at 21% of total for quoting • Track actual costs &amp; real profit • Save &amp; export history</div>
+
+    <form id="calcForm">
+        <label for="customer">Customer / Job Name:</label>
+        <input type="text" id="customer" placeholder="e.g. French Quarter Kitchen Reno">
+
+        <label for="materialCost">Quoted Material Cost ($):</label>
+        <input type="number" id="materialCost" min="0" step="0.01" placeholder="e.g. 2100.00" required>
+
+        <label for="laborHoursPerPerson">Quoted Labor Hours per Person (on-site):</label>
+        <input type="number" id="laborHoursPerPerson" min="0" step="0.1" placeholder="e.g. 7.5" required>
+
+        <label for="numPeople">Quoted Number of People Working:</label>
+        <input type="number" id="numPeople" min="1" step="1" placeholder="e.g. 4" required>
+
+        <label for="laborRate">Quoted Labor Rate ($/hr per person):</label>
+        <input type="number" id="laborRate" min="0" step="0.01" placeholder="e.g. 50.00" required>
+
+        <label for="travelTime">Quoted Travel Time (hours per person) — added on top:</label>
+        <input type="number" id="travelTime" min="0" step="0.1" placeholder="e.g. 1.5" required>
+        <div class="note">Travel is billed per person (crew × travel hours), added on top of on-site hours.</div>
+
+        <label for="manualTotal">Manual Total Price ($ — optional override):</label>
+        <input type="number" id="manualTotal" min="0" step="0.01" placeholder="Leave blank for auto-calc from materials">
+
+        <!-- ACTUALS SECTION -->
+        <div style="margin-top: 40px; padding-top: 20px; border-top: 2px solid #bdc3c7;">
+            <h3 style="color: #e67e22;">Actual Costs (fill AFTER job is finished)</h3>
+            <label for="actualMaterialCost">Actual Material Cost ($):</label>
+            <input type="number" id="actualMaterialCost" min="0" step="0.01" placeholder="e.g. 1950.00">
+
+            <label for="actualLaborHoursPerPerson">Actual Labor Hours per Person (on-site):</label>
+            <input type="number" id="actualLaborHoursPerPerson" min="0" step="0.1" placeholder="e.g. 7.0">
+
+            <label for="actualNumPeople">Actual Number of People Working:</label>
+            <input type="number" id="actualNumPeople" min="1" step="1" placeholder="e.g. 4">
+
+            <label for="actualLaborRate">Actual Labor Rate ($/hr per person):</label>
+            <input type="number" id="actualLaborRate" min="0" step="0.01" placeholder="e.g. 50.00">
+
+            <label for="actualTravelTime">Actual Travel Time (hours per person):</label>
+            <input type="number" id="actualTravelTime" min="0" step="0.1" placeholder="e.g. 1.5">
+            <div class="note">Leave actual fields blank until the job is complete. All 5 fields must be filled to show comparison.</div>
+        </div>
+    </form>
+
+    <div class="btn-group">
+        <button type="button" onclick="calculate()">Calculate Quote &amp; Actuals</button>
+        <button type="button" onclick="clearForm()">New Job</button>
+        <button type="button" onclick="saveJob()">Save Job to History</button>
+    </div>
+
+    <div id="result"></div>
+
+    <h2 style="margin-top: 60px; text-align: center;">Job History</h2>
+    <div style="text-align: center; margin-bottom: 20px;">
+        <button onclick="exportAllToCSV()">Export All Jobs to CSV</button>
+    </div>
+    <div id="jobList"></div>
+
+    <script>
+        let jobs = [];
+        let currentCalculation = null;
+
+        function loadJobs() {
+            const saved = localStorage.getItem('bobcatJobs');
+            jobs = saved ? JSON.parse(saved) : [];
+            renderJobs();
+        }
+
+        function saveToStorage() {
+            localStorage.setItem('bobcatJobs', JSON.stringify(jobs));
+        }
+
+        function renderJobs() {
+            let html = `
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Customer / Job</th>
+                            <th>Quoted Total</th>
+                            <th>Quoted Profit</th>
+                            <th>Actual Profit</th>
+                            <th>Variance</th>
+                            <th class="actions">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+            jobs.forEach(job => {
+                const quotedProfit = job.quoteGrossProfit.toFixed(2);
+                const actualProfit = job.actualGrossProfit !== null ? job.actualGrossProfit.toFixed(2) : '—';
+                let varianceHTML = '—';
+                if (job.actualGrossProfit !== null) {
+                    const variance = (job.actualGrossProfit - job.quoteGrossProfit).toFixed(2);
+                    const cls = job.actualGrossProfit > job.quoteGrossProfit ? 'variance-positive' : 'variance-negative';
+                    varianceHTML = `<span class="${cls}">$${variance}</span>`;
+                }
+                html += `
+                    <tr>
+                        <td>${job.date}</td>
+                        <td>${job.customer}</td>
+                        <td>$${job.quoteTotal.toFixed(2)}</td>
+                        <td>$${quotedProfit}</td>
+                        <td>${actualProfit === '—' ? actualProfit : '$' + actualProfit}</td>
+                        <td>${varianceHTML}</td>
+                        <td class="actions">
+                            <button onclick="loadJob('${job.id}')">Load / Edit</button>
+                            <button onclick="deleteJob('${job.id}')">Delete</button>
+                            <button onclick="exportJob('${job.id}')">Export JSON</button>
+                        </td>
+                    </tr>
+                `;
+            });
+            html += '</tbody></table>';
+            document.getElementById('jobList').innerHTML = html || '<p style="text-align:center;color:#7f8c8d;">No jobs saved yet. Calculate and save your first job!</p>';
+        }
+
+        function calculate() {
+            const customer = document.getElementById('customer').value.trim() || 'Untitled Job';
+            const matCost = parseFloat(document.getElementById('materialCost').value);
+            const hrsPer = parseFloat(document.getElementById('laborHoursPerPerson').value);
+            const numPpl = parseFloat(document.getElementById('numPeople').value);
+            const rate = parseFloat(document.getElementById('laborRate').value);
+            const travelPerPerson = parseFloat(document.getElementById('travelTime').value);
+            const manual = document.getElementById('manualTotal').value.trim();
+
+            // Actuals
+            const actualMatCost = parseFloat(document.getElementById('actualMaterialCost').value);
+            const actualHrsPer = parseFloat(document.getElementById('actualLaborHoursPerPerson').value);
+            const actualNumPpl = parseFloat(document.getElementById('actualNumPeople').value);
+            const actualRate = parseFloat(document.getElementById('actualLaborRate').value);
+            const actualTravelPerPerson = parseFloat(document.getElementById('actualTravelTime').value);
+
+            if (isNaN(matCost) || isNaN(hrsPer) || isNaN(numPpl) || isNaN(rate) || isNaN(travelPerPerson) || numPpl < 1) {
+                alert('Please complete all required quoted fields with valid numbers.');
+                return;
+            }
+
+            // === QUOTE CALCULATION ===
+            const onSiteHours = hrsPer * numPpl;
+            const travelHours = travelPerPerson * numPpl;
+            const totalBillableHours = onSiteHours + travelHours;
+            const laborCost = totalBillableHours * rate;
+            const totalCost = matCost + laborCost;
+
+            let totalPrice = matCost / 0.21;
+            let isManual = false;
+            if (manual !== '' && !isNaN(parseFloat(manual))) {
+                totalPrice = parseFloat(manual);
+                isManual = true;
+            }
+
+            const matPercent = (matCost / totalPrice) * 100;
+            const laborPercent = (laborCost / totalPrice) * 100;
+            const grossProfit = totalPrice - totalCost;
+            const grossMargin = totalPrice > 0 ? (grossProfit / totalPrice) * 100 : 0;
+
+            // === ACTUAL CALCULATION ===
+            let hasActuals = false;
+            let actualOnSiteHours = 0;
+            let actualTravelHours = 0;
+            let actualTotalBillableHours = 0;
+            let actualLaborCost = 0;
+            let actualTotalCost = 0;
+            let actualGrossProfit = 0;
+            let actualGrossMargin = 0;
+
+            if (!isNaN(actualMatCost) && !isNaN(actualHrsPer) && !isNaN(actualNumPpl) && !isNaN(actualRate) && !isNaN(actualTravelPerPerson)) {
+                hasActuals = true;
+                actualOnSiteHours = actualHrsPer * actualNumPpl;
+                actualTravelHours = actualTravelPerPerson * actualNumPpl;
+                actualTotalBillableHours = actualOnSiteHours + actualTravelHours;
+                actualLaborCost = actualTotalBillableHours * actualRate;
+                actualTotalCost = actualMatCost + actualLaborCost;
+                actualGrossProfit = totalPrice - actualTotalCost;
+                actualGrossMargin = totalPrice > 0 ? (actualGrossProfit / totalPrice) * 100 : 0;
+            }
+
+            // Store for Save/Load
+            currentCalculation = {
+                customer: customer,
+                quoteInputs: {
+                    materialCost: matCost,
+                    laborHoursPerPerson: hrsPer,
+                    numPeople: numPpl,
+                    laborRate: rate,
+                    travelTime: travelPerPerson,
+                    manualTotal: manual !== '' ? parseFloat(manual) : null
+                },
+                actualInputs: hasActuals ? {
+                    materialCost: actualMatCost,
+                    laborHoursPerPerson: actualHrsPer,
+                    numPeople: actualNumPpl,
+                    laborRate: actualRate,
+                    travelTime: actualTravelPerPerson
+                } : null,
+                quote: {
+                    totalPrice: totalPrice,
+                    laborCost: laborCost,
+                    grossProfit: grossProfit,
+                    grossMargin: grossMargin,
+                    matPercent: matPercent,
+                    laborPercent: laborPercent
+                },
+                actual: hasActuals ? {
+                    laborCost: actualLaborCost,
+                    totalCost: actualTotalCost,
+                    grossProfit: actualGrossProfit,
+                    grossMargin: actualGrossMargin
+                } : null
+            };
+
+            // Build HTML
+            let html = `
+                <div class="section">
+                    <strong>${customer}:</strong><br>
+                    <span class="highlight">Total Quote: $${totalPrice.toFixed(2)}</span>
+                    ${isManual ? ' <small>(manual override)</small>' : ''}<br><br>
+            `;
+
+            if (!isManual) {
+                html += `Materials locked at exactly 21% → total auto-calculated<br><br>`;
+            }
+
+            html += `
+                    Materials: $${matCost.toFixed(2)} (${matPercent.toFixed(1)}%)<br>
+                    Labor cost: $${laborCost.toFixed(2)} (${laborPercent.toFixed(1)}%)<br>
+                    Gross Profit: <strong>$${grossProfit.toFixed(2)}</strong> (${grossMargin.toFixed(1)}% margin)
+                </div>
+
+                <div class="section">
+                    <strong>Quoted Cost Details:</strong><br>
+                    • Materials: $${matCost.toFixed(2)}<br>
+                    • Labor: $${laborCost.toFixed(2)}<br>
+                      └─ Crew on-site: ${hrsPer.toFixed(1)} hrs/person × ${numPpl} = ${onSiteHours.toFixed(1)} hrs<br>
+                      └─ Travel (per person): ${travelPerPerson.toFixed(1)} hrs/person × ${numPpl} = ${travelHours.toFixed(1)} hrs<br>
+                      Total billable labor hours: ${totalBillableHours.toFixed(1)} hrs @ $${rate.toFixed(2)}/hr<br>
+                    • Total job cost: $${totalCost.toFixed(2)}
+                </div>
+            `;
+
+            if (hasActuals) {
+                html += `
+                    <div class="section">
+                        <strong>Actual Results (after job completion):</strong><br>
+                        • Actual Materials: $${actualMatCost.toFixed(2)}<br>
+                        • Actual Labor: $${actualLaborCost.toFixed(2)}<br>
+                          └─ Crew on-site: ${actualHrsPer.toFixed(1)} hrs/person × ${actualNumPpl} = ${actualOnSiteHours.toFixed(1)} hrs<br>
+                          └─ Travel: ${actualTravelPerPerson.toFixed(1)} hrs/person × ${actualNumPpl} = ${actualTravelHours.toFixed(1)} hrs<br>
+                          Total billable: ${actualTotalBillableHours.toFixed(1)} hrs @ $${actualRate.toFixed(2)}/hr<br>
+                        • Actual Total Cost: $${actualTotalCost.toFixed(2)}<br><br>
+                        <strong>Comparison:</strong><br>
+                        Actual Gross Profit: <strong>$${actualGrossProfit.toFixed(2)}</strong> (${actualGrossMargin.toFixed(1)}% margin)<br>
+                        Quoted Profit: $${grossProfit.toFixed(2)} (${grossMargin.toFixed(1)}%)<br>
+                        Profit Variance: <span class="${actualGrossProfit >= grossProfit ? 'variance-positive' : 'variance-negative'}">$${(actualGrossProfit - grossProfit).toFixed(2)}</span>
+                    </div>
+                `;
+            } else {
+                html += `<div class="section" style="background:#fff3cd;color:#856404;border-color:#ffeeba;">Actual fields not fully filled yet — comparison will appear once all 5 actual fields are entered and you click Calculate.</div>`;
+            }
+
+            document.getElementById('result').innerHTML = html;
+        }
+
+        function saveJob() {
+            if (!currentCalculation) {
+                alert('Please click "Calculate Quote & Actuals" first!');
+                return;
+            }
+            const data = currentCalculation;
+            const newJob = {
+                id: Date.now().toString(),
+                date: new Date().toLocaleDateString('en-US'),
+                customer: data.customer,
+                quoteInputs: data.quoteInputs,
+                actualInputs: data.actualInputs,
+                quoteTotal: data.quote.totalPrice,
+                quoteGrossProfit: data.quote.grossProfit,
+                actualGrossProfit: data.actual ? data.actual.grossProfit : null
+            };
+            jobs.push(newJob);
+            saveToStorage();
+            renderJobs();
+            alert(`Job "${data.customer}" saved successfully!`);
+        }
+
+        function loadJob(id) {
+            const job = jobs.find(j => j.id === id);
+            if (!job) return;
+
+            document.getElementById('customer').value = job.customer || '';
+            document.getElementById('materialCost').value = job.quoteInputs.materialCost || '';
+            document.getElementById('laborHoursPerPerson').value = job.quoteInputs.laborHoursPerPerson || '';
+            document.getElementById('numPeople').value = job.quoteInputs.numPeople || '';
+            document.getElementById('laborRate').value = job.quoteInputs.laborRate || '';
+            document.getElementById('travelTime').value = job.quoteInputs.travelTime || '';
+            if (job.quoteInputs.manualTotal !== null) {
+                document.getElementById('manualTotal').value = job.quoteInputs.manualTotal;
+            } else {
+                document.getElementById('manualTotal').value = '';
+            }
+
+            if (job.actualInputs) {
+                document.getElementById('actualMaterialCost').value = job.actualInputs.materialCost || '';
+                document.getElementById('actualLaborHoursPerPerson').value = job.actualInputs.laborHoursPerPerson || '';
+                document.getElementById('actualNumPeople').value = job.actualInputs.numPeople || '';
+                document.getElementById('actualLaborRate').value = job.actualInputs.laborRate || '';
+                document.getElementById('actualTravelTime').value = job.actualInputs.travelTime || '';
+            } else {
+                document.getElementById('actualMaterialCost').value = '';
+                document.getElementById('actualLaborHoursPerPerson').value = '';
+                document.getElementById('actualNumPeople').value = '';
+                document.getElementById('actualLaborRate').value = '';
+                document.getElementById('actualTravelTime').value = '';
+            }
+
+            calculate();
+            window.scrollTo(0, 0);
+        }
+
+        function deleteJob(id) {
+            if (!confirm('Delete this job permanently?')) return;
+            jobs = jobs.filter(j => j.id !== id);
+            saveToStorage();
+            renderJobs();
+        }
+
+        function exportJob(id) {
+            const job = jobs.find(j => j.id === id);
+            if (!job) return;
+            const jsonStr = JSON.stringify(job, null, 2);
+            const blob = new Blob([jsonStr], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `${job.customer.replace(/[^a-z0-9]/gi, '_')}_job_${job.date}.json`;
+            link.click();
+            URL.revokeObjectURL(url);
+        }
+
+        function exportAllToCSV() {
+            if (jobs.length === 0) {
+                alert('No jobs to export!');
+                return;
+            }
+            let csv = "Date,Customer,Quoted Total,Quoted Labor,Quoted Gross Profit,Actual Materials,Actual Labor,Actual Total Cost,Actual Gross Profit,Profit Variance\n";
+            jobs.forEach(job => {
+                const q = job.quoteTotal;
+                const qp = job.quoteGrossProfit;
+                const am = job.actualInputs ? job.actualInputs.materialCost : '';
+                const al = job.actualGrossProfit !== null ? (job.actualGrossProfit - qp + qp - job.quoteInputs ? job.quoteInputs.materialCost : 0) : ''; // simplified
+                const at = job.actualGrossProfit !== null ? (q - (job.actualGrossProfit - qp)) : '';
+                const ap = job.actualGrossProfit !== null ? job.actualGrossProfit : '';
+                const variance = job.actualGrossProfit !== null ? (job.actualGrossProfit - qp).toFixed(2) : '';
+                csv += `"${job.date}","${job.customer.replace(/"/g, '""')}","${q.toFixed(2)}","${job.quoteInputs ? job.quoteInputs.laborRate * (job.quoteInputs.laborHoursPerPerson * job.quoteInputs.numPeople + job.quoteInputs.travelTime * job.quoteInputs.numPeople) : ''}","${qp.toFixed(2)}","${am}","${job.actual ? job.actual.laborCost || '' : ''}","${job.actual ? job.actual.totalCost || '' : ''}","${ap}","${variance}"\n`;
+            });
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = 'bobcat_all_jobs.csv';
+            link.click();
+        }
+
+        function clearForm() {
+            document.getElementById('calcForm').reset();
+            document.getElementById('result').innerHTML = '';
+            currentCalculation = null;
+        }
+
+        // Initialize
+        window.onload = function() {
+            loadJobs();
+        };
+    </script>
+</body>
+</html>
